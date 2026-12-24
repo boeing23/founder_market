@@ -1,0 +1,174 @@
+// Founder Market schema. See DESIGN.md §4.
+// SQLite: status fields are Strings constrained by zod + TS unions (lib/types.ts).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String
+  role         String // "FOUNDER" | "INVESTOR"
+  headline     String?
+  location     String?
+  avatarUrl    String?
+  linkedinUrl  String?
+  // investor-only (shown to founders, used for veto decisions)
+  firm         String?
+  checkMin     Int? // $
+  checkMax     Int? // $
+  sectors      String? // comma-separated
+  thesis       String?
+  createdAt    DateTime @default(now())
+
+  startups    Startup[]
+  bids        Bid[]
+  allocations Allocation[]
+  questions   Question[]
+}
+
+model Startup {
+  id             String   @id @default(cuid())
+  founderId      String
+  founder        User     @relation(fields: [founderId], references: [id])
+  name           String
+  oneLiner       String
+  coverUrl       String? // falls back to a generated gradient
+  sector         String // see lib/constants.ts SECTORS
+  subsector      String?
+  location       String
+  stage          String // "IDEA" | "PROTOTYPE" | "LAUNCHED" | "REVENUE"
+  problem        String
+  targetCustomer String
+  marketSize     String
+  whyNow         String
+  solution       String
+  insight        String
+  competitors    String
+  businessModel  String?
+  demoVideoUrl   String?
+  liveUrl        String?
+  deckUrl        String?
+  entityType     String   @default("DELAWARE_C_CORP")
+  ipAssigned     Boolean  @default(false)
+  accelerator    String?
+  createdAt      DateTime @default(now())
+
+  team    TeamMember[]
+  metrics Metric[]
+  rounds  Round[]
+}
+
+model TeamMember {
+  id            String  @id @default(cuid())
+  startupId     String
+  startup       Startup @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  userId        String?
+  name          String
+  title         String
+  photoUrl      String?
+  headline      String
+  linkedinUrl   String?
+  githubUrl     String?
+  background    String
+  whyMe         String?
+  priorStartups String?
+  isTechnical   Boolean @default(false)
+  fullTime      Boolean @default(true)
+  yearsTogether Int?
+  equityPct     Int?
+  order         Int     @default(0)
+}
+
+model Metric {
+  id        String   @id @default(cuid())
+  startupId String
+  startup   Startup  @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  kind      String // "USERS" | "MRR" | "GROWTH_PCT" | "WAITLIST" | "LOI" | "PILOT" | "OTHER"
+  label     String
+  value     Int
+  unit      String?
+  asOf      DateTime @default(now())
+  source    String   @default("SELF") // "SELF" | "VERIFIED"
+  pinned    Boolean  @default(false)
+}
+
+model Round {
+  id                   String    @id @default(cuid())
+  startupId            String
+  startup              Startup   @relation(fields: [startupId], references: [id], onDelete: Cascade)
+  targetAmount         Int
+  minCheck             Int
+  floorCap             Int
+  instrument           String    @default("POST_MONEY_SAFE")
+  status               String    @default("DRAFT") // "DRAFT" | "OPEN" | "CLOSED" | "FINALIZED"
+  opensAt              DateTime?
+  closesAt             DateTime?
+  extended             Boolean   @default(false)
+  clearingCap          Int?
+  useOfFunds           String
+  runwayMonths         Int
+  milestone            String
+  priorFunding         Int       @default(0)
+  priorInvestors       String?
+  committedOffPlatform Int       @default(0)
+  optionPoolPct        Int?
+  createdAt            DateTime  @default(now())
+  updatedAt            DateTime  @updatedAt
+
+  bids        Bid[]
+  allocations Allocation[]
+  questions   Question[]
+
+  @@index([status, closesAt])
+}
+
+model Bid {
+  id         String   @id @default(cuid())
+  roundId    String
+  round      Round    @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  investorId String
+  investor   User     @relation(fields: [investorId], references: [id])
+  amount     Int
+  cap        Int
+  note       String?
+  anonymous  Boolean  @default(false)
+  status     String   @default("ACTIVE") // "ACTIVE" | "WITHDRAWN" | "VETOED" | "WON" | "LOST"
+  createdAt  DateTime @default(now()) // tie-break; reset when amount/cap change
+  updatedAt  DateTime @updatedAt
+
+  @@unique([roundId, investorId])
+  @@index([roundId, status])
+}
+
+model Allocation {
+  id          String   @id @default(cuid())
+  roundId     String
+  round       Round    @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  investorId  String
+  investor    User     @relation(fields: [investorId], references: [id])
+  amount      Int
+  clearingCap Int
+  createdAt   DateTime @default(now())
+
+  @@unique([roundId, investorId])
+}
+
+model Question {
+  id         String    @id @default(cuid())
+  roundId    String
+  round      Round     @relation(fields: [roundId], references: [id], onDelete: Cascade)
+  askerId    String
+  asker      User      @relation(fields: [askerId], references: [id])
+  body       String
+  answer     String?
+  answeredAt DateTime?
+  createdAt  DateTime  @default(now())
+}
